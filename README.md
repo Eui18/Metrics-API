@@ -2,13 +2,13 @@
 
 Servicio independiente encargado de recibir, almacenar y consultar eventos de navegación de los proyectos administrados por el CMS.
 
-Permite obtener información estadística de la landing page y el blog, como visitas totales, páginas más visitadas y evolución de visitas.
+Permite obtener información estadística de la landing page y el blog, como visitas totales, páginas más visitadas y evolución diaria de visitas.
 
 Forma parte de una arquitectura modular compuesta por tres APIs independientes:
 
 - **CMS Core API:** administra el contenido y consulta las estadísticas.
-- **Builder API:** genera y publica los archivos HTML.
-- **Metrics API:** registra y procesa los eventos de navegación.
+- **Builder API:** genera y publica los archivos HTML de la landing page.
+- **Metrics API:** recibe, almacena y procesa los eventos de navegación.
 
 ## Tecnologías
 
@@ -23,6 +23,7 @@ Forma parte de una arquitectura modular compuesta por tres APIs independientes:
 ## Responsabilidades
 
 ### Recepción de eventos
+
 - Recibir eventos enviados desde la landing y el blog.
 - Validar el identificador del proyecto.
 - Validar la ruta de la página.
@@ -31,15 +32,18 @@ Forma parte de una arquitectura modular compuesta por tres APIs independientes:
 - Aplicar límites de solicitudes por dirección IP.
 
 ### Procesamiento de métricas
+
 - Calcular el total de visitas.
 - Calcular el total de eventos.
 - Identificar las páginas más visitadas.
 - Consultar la evolución diaria de visitas.
 
 ### Seguridad
+
 - Proteger las consultas administrativas mediante `X-API-Key`.
 - Validar los orígenes permitidos para la recepción de eventos.
 - Aplicar límites de solicitudes para reducir el abuso del endpoint público.
+- Mantener las claves y configuraciones sensibles en variables de entorno.
 
 ## Proyectos admitidos
 
@@ -79,6 +83,8 @@ Metrics-API/
 ├── seguridad.py
 ├── database.py
 ├── main.py
+├── Dockerfile
+├── .dockerignore
 ├── requirements.txt
 ├── .env.example
 └── README.md
@@ -87,6 +93,7 @@ Metrics-API/
 ## Instalación y ejecución
 
 ### Requisitos
+
 - Python 3.11 o superior.
 - PostgreSQL.
 - Una base de datos propia para Metrics API.
@@ -124,29 +131,42 @@ pip install -r requirements.txt
 
 ### 4. Configurar variables de entorno
 
-Crear el archivo `.env` a partir de `.env.example`:
+Crear el archivo `.env` a partir de `.env.example`.
 
-```bash
+Windows:
+
+```powershell
 copy .env.example .env
 ```
 
-Configurar:
+Linux/macOS:
+
+```bash
+cp .env.example .env
+```
+
+Configurar las siguientes variables:
 
 ```env
 DATABASE_URL=postgresql+psycopg2://usuario:contrasena@localhost:5432/metrics_db
 
 METRICS_ADMIN_API_KEY=tu_metrics_admin_api_key
 
-ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8001
+ALLOWED_ORIGINS=http://localhost:3000,http://localhost:3001
 
 RATE_LIMIT_PER_MINUTE=120
 ```
 
+Descripción:
+
+- `DATABASE_URL`: cadena de conexión a PostgreSQL.
+- `METRICS_ADMIN_API_KEY`: clave para proteger las consultas administrativas.
+- `ALLOWED_ORIGINS`: orígenes autorizados para enviar eventos desde el navegador.
+- `RATE_LIMIT_PER_MINUTE`: máximo de solicitudes por minuto por IP observada por la aplicación.
+
 La clave `METRICS_ADMIN_API_KEY` debe coincidir con la configurada en CMS Core.
 
-`ALLOWED_ORIGINS` define los orígenes autorizados para enviar eventos. En desarrollo puede utilizarse `*`, pero en producción se deben especificar los dominios permitidos.
-
-`RATE_LIMIT_PER_MINUTE` establece el máximo de eventos por minuto por dirección IP.
+En producción, `ALLOWED_ORIGINS` debe contener los dominios reales de Landing-Vio y Blog-Vio, separados por comas. No se recomienda utilizar `*` en producción.
 
 No subir el archivo `.env` al repositorio.
 
@@ -156,9 +176,15 @@ No subir el archivo `.env` al repositorio.
 uvicorn main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
+La API estará disponible en:
+
+```text
+http://localhost:8002
+```
+
 ## Endpoints
 
-Todos los endpoints utilizan el prefijo `/api/v1`, excepto los endpoints de salud.
+Todos los endpoints principales utilizan el prefijo `/api/v1`, excepto los endpoints de salud.
 
 ### Recepción de eventos
 
@@ -166,7 +192,7 @@ Todos los endpoints utilizan el prefijo `/api/v1`, excepto los endpoints de salu
 |---|---|---|---|
 | POST | `/api/v1/events` | Público con validación de origen y límite de solicitudes | Registrar evento de navegación. |
 
-Ejemplo de solicitud:
+Ejemplo de solicitud para la landing:
 
 ```json
 {
@@ -176,7 +202,7 @@ Ejemplo de solicitud:
 }
 ```
 
-Para el blog:
+Ejemplo de solicitud para el blog:
 
 ```json
 {
@@ -185,6 +211,8 @@ Para el blog:
   "event_type": "page_view"
 }
 ```
+
+El endpoint devuelve HTTP `201 Created` cuando el evento se registra correctamente.
 
 Los datos se validan antes de almacenarse.
 
@@ -199,7 +227,15 @@ Las siguientes rutas requieren el encabezado `X-API-Key`:
 | GET | `/api/v1/projects/{project_id}/pages` | Consultar páginas más visitadas. |
 | GET | `/api/v1/projects/{project_id}/timeline` | Consultar evolución diaria de visitas. |
 
-Los parámetros de consulta disponibles incluyen límites para controlar la cantidad de resultados.
+Los identificadores admitidos son `landing` y `blog`.
+
+Parámetros de consulta:
+
+- `events`: `limit` entre 1 y 500, valor predeterminado 100.
+- `pages`: `limit` entre 1 y 100, valor predeterminado 10.
+- `timeline`: `limit` entre 1 y 90, valor predeterminado 30.
+
+La evolución diaria devuelve los días seleccionados en orden cronológico.
 
 ### Estado del servicio
 
@@ -210,15 +246,33 @@ Los parámetros de consulta disponibles incluyen límites para controlar la cant
 
 ## Integración con Builder API
 
-Builder API puede insertar un script de seguimiento en los archivos HTML publicados.
+Builder API puede insertar un script de seguimiento en los archivos HTML publicados de la landing.
 
-Cuando una persona visita una página, el script envía un evento a:
+Cuando una persona visita la página, el script envía un evento a:
 
 ```text
 POST /api/v1/events
 ```
 
+El evento contiene:
+
+- Identificador del proyecto.
+- Ruta de la página visitada.
+- Tipo de evento.
+
+Para la landing se utiliza el identificador `landing`.
+
 Metrics API valida el origen, aplica el límite de solicitudes y almacena el evento.
+
+La generación y publicación del HTML corresponde exclusivamente a Builder API.
+
+## Integración con Blog-Vio
+
+Blog-Vio puede enviar eventos de navegación a Metrics API utilizando el endpoint público de recepción.
+
+Para las visitas del blog se utiliza el identificador `blog`.
+
+Cada evento registra la ruta visitada y el tipo de evento correspondiente.
 
 ## Integración con CMS Core
 
@@ -227,11 +281,38 @@ CMS Core consulta Metrics API utilizando la clave administrativa configurada en 
 Las consultas permiten obtener:
 
 - Resumen de visitas.
+- Total de eventos.
 - Páginas más visitadas.
 - Evolución diaria de visitas.
 - Eventos registrados.
 
-CMS Core presenta esta información en el panel de analíticas.
+CMS Core presenta esta información en el panel administrativo de analíticas.
+
+Las consultas administrativas requieren el encabezado:
+
+```http
+X-API-Key: tu_metrics_admin_api_key
+```
+
+## Seguridad y CORS
+
+Metrics API utiliza `CORSMiddleware` para permitir solicitudes desde los orígenes configurados en `ALLOWED_ORIGINS`.
+
+Se permiten los métodos necesarios para consultar y registrar eventos, así como el encabezado `Content-Type`.
+
+La recepción de eventos no requiere la clave administrativa. Sin embargo, sí pasa por las validaciones de origen y límite de solicitudes.
+
+La validación de origen es una medida complementaria y no sustituye la autenticación. Las consultas administrativas sí requieren la clave `X-API-Key`.
+
+El limitador actual utiliza almacenamiento en memoria del proceso. Por lo tanto, los contadores no se comparten entre varias instancias y se reinician cuando el proceso se reinicia.
+
+En despliegues detrás de un proxy inverso, debe revisarse la configuración para identificar correctamente la IP del cliente.
+
+## Docker
+
+El repositorio incluye un `Dockerfile` basado en Python 3.12 que instala las dependencias y ejecuta Uvicorn en el puerto `8002`.
+
+La configuración de PostgreSQL y las variables de entorno se proporcionan durante el despliegue mediante el entorno de ejecución o Docker Compose.
 
 ## Documentación
 
@@ -239,6 +320,7 @@ Con el servicio en ejecución:
 
 - Swagger UI: http://localhost:8002/docs
 - ReDoc: http://localhost:8002/redoc
+- OpenAPI JSON: http://localhost:8002/openapi.json
 
 ## Consideraciones
 
@@ -246,5 +328,8 @@ Con el servicio en ejecución:
 - Los proyectos admitidos son `landing` y `blog`.
 - La recepción de eventos no requiere la clave administrativa, pero sí pasa por las validaciones de origen y límite de solicitudes.
 - Las consultas administrativas requieren `X-API-Key`.
-- El limitador actual utiliza almacenamiento en memoria del proceso; no comparte contadores entre varias instancias.
-- Las estadísticas dependen de los eventos que realmente se reciban. No se generan visitas ficticias.
+- Los eventos se almacenan en PostgreSQL.
+- El limitador actual utiliza memoria del proceso y no comparte contadores entre varias instancias.
+- Las estadísticas dependen de los eventos que realmente se reciban.
+- No se generan visitas ficticias.
+- Las claves y credenciales deben mantenerse en variables de entorno.
