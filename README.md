@@ -1,78 +1,52 @@
-# Metrics API
+# Metrics API (`Metrics-API`)
 
-API REST independiente del ecosistema CMS para registrar eventos de navegación y consultar métricas básicas de sitios web.
+API independiente para recepción pública de eventos de navegación desde sitios generados y consulta administrativa protegida de métricas por sitio.
 
 ## Tecnologías
 
-- Python 3.15.0
-- FastAPI y Uvicorn
-- SQLAlchemy
-- PostgreSQL y psycopg2-binary
-- Pydantic
-- python-dotenv
+- Python 3.11+ / FastAPI / Uvicorn
+- SQLAlchemy 2.0 + PostgreSQL (`psycopg2-binary`)
+- Pydantic v2 + `python-dotenv`
+- Pruebas: `pytest`
 
-## Arquitectura
+## Estructura del proyecto
 
-Se utiliza una arquitectura por capas: **Controller → Service → Repository**.
+- `main.py`: aplicación FastAPI, CORS para ingesta pública y lifespan.
+- `config.py`: configuración de base de datos, `METRICS_ADMIN_API_KEY`, `ALLOWED_ORIGINS` y `RATE_LIMIT_PER_MINUTE`.
+- `seguridad.py`: verificación de `X-API-Key` administrativa, validación de `Origin`/`Referer` y limitador de tasa por IP (ventana deslizante de 60s).
+- `models/evento.py` y `models/schemas.py`.
+- `repositories/evento_repository.py`.
+- `services/metricas_service.py`.
+- `controllers/metricas_controller.py`.
+- `tests/test_metrics_api.py`.
 
-## Funcionalidades
+## Instalación y ejecución local (puerto `8002`)
 
-- Registrar eventos de navegación.
-- Consultar eventos registrados por sitio.
-- Obtener el total de visitas (`page_view`) y eventos.
-- Consultar las páginas más visitadas.
-
-## Instalación
-
-```powershell
+```bash
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
+uvicorn main:app --host 0.0.0.0 --port 8002 --reload
 ```
 
-Configura `DATABASE_URL` en `.env` con las credenciales de tu PostgreSQL y una base de datos existente, por ejemplo `metrics_db`.
+## Variables de entorno (`.env.example`)
 
-```env
-DATABASE_URL=postgresql+psycopg2://usuario:contraseña@localhost:5432/metrics_db
-```
-
-## Ejecución
-
-```powershell
-uvicorn main:app --reload
-```
-
-La aplicación crea la tabla `eventos` al iniciar si no existe.
-
-Documentación: `http://localhost:8000/docs`
+- `DATABASE_URL`: `postgresql+psycopg2://postgres:postgres@localhost:5432/metrics_db`
+- `METRICS_ADMIN_API_KEY`: clave obligatoria (`X-API-Key`) para consultar métricas y eventos.
+- `ALLOWED_ORIGINS`: orígenes permitidos en `POST /api/v1/events` y CORS (separados por coma, o `*` en desarrollo).
+- `RATE_LIMIT_PER_MINUTE`: máximo de eventos por minuto por IP (por defecto `120`).
 
 ## Endpoints
 
-Todos utilizan el prefijo `/api/v1`.
+- `POST /api/v1/events` (**público**): registra `{ "site_id", "page_path", "event_type" }`. Valida formato (`page_path` inicia con `/`, sin `..`; `event_type` `^[a-z0-9_]{1,50}$`), origen y rate limit (`429`).
+- `GET /api/v1/sites/{site_id}/metrics` (**protegido con `X-API-Key`**): devuelve `total_visitas` (`page_view`) y `total_eventos`.
+- `GET /api/v1/sites/{site_id}/pages` (**protegido con `X-API-Key`**): páginas más visitadas (`page_path`, `visitas`).
+- `GET /api/v1/sites/{site_id}/events` (**protegido con `X-API-Key`**): últimos eventos registrados (máx. 500).
+- `GET /api/health`: estado del servicio.
 
-| Método | Endpoint | Descripción |
-|---|---|---|
-| POST | `/events` | Registrar un evento. |
-| GET | `/sites/{site_id}/events` | Consultar eventos del sitio. |
-| GET | `/sites/{site_id}/metrics` | Consultar resumen de métricas. |
-| GET | `/sites/{site_id}/pages` | Consultar páginas más visitadas. |
+## Pruebas
 
-## Ejemplo de evento
-
-```json
-{
-  "site_id": "sitio-demo",
-  "page_path": "/blog/inicio",
-  "event_type": "page_view"
-}
+```bash
+pytest tests/test_metrics_api.py -v
 ```
-
-Para contabilizar visitas, el tipo de evento debe ser `page_view`. Otros tipos se almacenan y cuentan como eventos, pero no incrementan las visitas.
-
-## Alcance y limitaciones
-
-- La API registra los eventos que recibe; todavía no incorpora un script de seguimiento automático en los sitios generados.
-- No incluye autenticación ni integración automática con Builder API.
-- Las métricas se calculan a partir de los eventos almacenados en PostgreSQL.
-- La creación de tablas usa `SQLAlchemy create_all`; no se incluyen migraciones con Alembic.
