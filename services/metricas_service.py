@@ -23,3 +23,7 @@ class MetricasService:
     def obtener_paginas(self, db: Session, site_id: str, limit: int = 10):
         rows = self.repository.paginas_mas_visitadas(db, site_id, limit)
         return [{"page_path": row.page_path, "visitas": row.visitas} for row in rows]
+
+    def obtener_evolucion(self, db: Session, site_id: str, limit: int = 30):
+        rows = self.repository.evolucion_diaria(db, site_id, limit)
+        return [{"date": str(row.date), "visitas": row.visitas} for row in rows]

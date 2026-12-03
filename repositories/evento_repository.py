@@ -41,3 +41,14 @@ class EventoRepository:
             .limit(limit)
         )
         return db.execute(statement).all()
+
+    def evolucion_diaria(self, db: Session, site_id: str, limit: int = 30):
+        dia_expr = func.date(Evento.created_at)
+        statement = (
+            select(dia_expr.label("date"), func.count(Evento.id).label("visitas"))
+            .where(Evento.site_id == site_id, Evento.event_type == "page_view")
+            .group_by(dia_expr)
+            .order_by(dia_expr.asc())
+            .limit(limit)
+        )
+        return db.execute(statement).all()

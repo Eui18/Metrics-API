@@ -1,26 +1,34 @@
+import re
 from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ProyectoId = Literal["landing", "blog"]
+EVENT_TYPE_PATTERN = re.compile(r"^[a-z0-9_]{1,50}$")
 
 
 class EventoCreate(BaseModel):
-    site_id: str = Field(min_length=1, max_length=100)
+    site_id: ProyectoId
     page_path: str = Field(min_length=1, max_length=500)
     event_type: str = Field(default="page_view", min_length=1, max_length=50)
 
-    @field_validator("site_id", "event_type")
+    @field_validator("event_type")
     @classmethod
-    def no_vacio(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("El campo no puede estar vacío")
+    def validar_event_type(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not EVENT_TYPE_PATTERN.fullmatch(value):
+            raise ValueError(
+                "event_type solo puede contener minúsculas, números y guion bajo"
+            )
         return value
 
     @field_validator("page_path")
     @classmethod
     def validar_ruta(cls, value: str) -> str:
         value = value.strip()
-        if not value.startswith("/"):
-            raise ValueError("page_path debe comenzar con '/'")
+        if not value.startswith("/") or ".." in value:
+            raise ValueError("page_path debe comenzar con '/' y no contener '..'")
         return value
 
 
@@ -42,4 +50,9 @@ class MetricasResumen(BaseModel):
 
 class MetricaPagina(BaseModel):
     page_path: str
+    visitas: int
+
+
+class MetricaDiaria(BaseModel):
+    date: str
     visitas: int
